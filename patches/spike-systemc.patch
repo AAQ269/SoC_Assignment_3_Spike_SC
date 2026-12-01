@@ -1,0 +1,68 @@
+diff --git a/riscv/cachesim.cc b/riscv/cachesim.cc
+index 6e030d1..0d8eb47 100644
+--- a/riscv/cachesim.cc
++++ b/riscv/cachesim.cc
+@@ -121,6 +121,9 @@ uint64_t cache_sim_t::victimize(uint64_t addr)
+   return victim;
+ }
+ 
++// Optional cache miss logging callback.
++void (*systemc_cache_miss_hook)(uint64_t, bool) = nullptr;
++
+ void cache_sim_t::access(uint64_t addr, size_t bytes, bool store)
+ {
+   store ? write_accesses++ : read_accesses++;
+@@ -135,6 +138,9 @@ void cache_sim_t::access(uint64_t addr, size_t bytes, bool store)
+   }
+ 
+   store ? write_misses++ : read_misses++;
++
++  if (systemc_cache_miss_hook)
++    systemc_cache_miss_hook(addr, store);
+   if (log)
+   {
+     std::cerr << name << " "
+diff --git a/riscv/sim.cc b/riscv/sim.cc
+index 1ec6a9f..b63fe34 100644
+--- a/riscv/sim.cc
++++ b/riscv/sim.cc
+@@ -199,11 +199,18 @@ int sim_t::run()
+   return htif_t::run();
+ }
+ 
++
++// Optional SystemC synchronization hook.
++void (*systemc_clock_hook)() = nullptr;
++
+ void sim_t::step(size_t n)
+ {
+   for (size_t i = 0, steps = 0; i < n; i += steps)
+   {
+     steps = std::min(n - i, INTERLEAVE - current_step);
++
++    if (systemc_clock_hook)
++      steps = 1;
+     procs[current_proc]->step(steps);
+ 
+     current_step += steps;
+@@ -218,6 +225,10 @@ void sim_t::step(size_t n)
+ 
+       host->switch_to();
+     }
++    else if (systemc_clock_hook)
++    {
++      host->switch_to();
++    }
+   }
+ }
+ 
+@@ -385,6 +396,9 @@ void sim_t::reset()
+ 
+ void sim_t::idle()
+ {
++  if (systemc_clock_hook)
++    systemc_clock_hook();
++
+   target.switch_to();
+ }
+ 
